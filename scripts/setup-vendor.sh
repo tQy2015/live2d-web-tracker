@@ -12,4 +12,6 @@ cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs vendor/mediapipe-tasks
 cp -r node_modules/@mediapipe/tasks-vision/wasm vendor/mediapipe-tasks-vision/
 T=vendor/mediapipe-tasks-vision/models/hand_landmarker.task
 [ -f "$T" ] || curl -sSfL -o "$T" https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task
+F=vendor/mediapipe-tasks-vision/models/face_landmarker.task
+[ -f "$F" ] || curl -sSfL -o "$F" https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 echo "vendor/ 完了"
