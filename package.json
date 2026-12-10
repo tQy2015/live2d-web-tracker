@@ -1,0 +1,12 @@
+{
+  "name": "live2d-web-tracker",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Live2D web-based upper body tracking (browser, offline-capable, no install)",
+  "dependencies": {
+    "pixi.js": "^7.4.2",
+    "pixi-live2d-display": "^0.5.0-beta",
+    "@mediapipe/tasks-vision": "^0.10.14",
+    "kalidokit": "^1.1.5"
+  }
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>live2d-web-tracker</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #202020; overflow: hidden; }
+  #canvas { display: block; width: 100%; height: 100%; }
+  video { display: none; }
+  #hud {
+    position: fixed; left: 8px; top: 8px; color: #eee; font: 12px monospace;
+    background: rgba(0,0,0,.5); padding: 6px 8px; border-radius: 4px; white-space: pre;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<video id="webcam" autoplay playsinline muted></video>
+<div id="hud">起動中...</div>
+
+<!-- Cubism Core本体: vendor/pixi-live2d-display/README.md の手順で配置 -->
+<script src="vendor/pixi-live2d-display/live2dcubismcore.min.js"></script>
+<script src="vendor/pixi/pixi.min.js"></script>
+<!-- cubism4.min.js(UMDビルド)がprocess.envを参照するため、ブラウザ用に最小限のshimを与える -->
+<script>window.process = window.process || { env: {} };</script>
+<script src="vendor/pixi-live2d-display/cubism4.min.js"></script>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
