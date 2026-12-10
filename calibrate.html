@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>live2d-web-tracker — 手の基準ポーズ撮影</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #202020; color: #eee; font: 14px sans-serif; }
+  #wrap { display: flex; height: 100%; }
+  #camview { position: relative; width: 50%; }
+  video { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+  #panel { width: 50%; padding: 16px; overflow: auto; }
+  h1 { font-size: 16px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border: 1px solid #444; padding: 4px 8px; text-align: left; }
+  .hint { color: #aaa; font-size: 12px; }
+  #counts { margin-top: 12px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="camview"><video id="webcam" autoplay playsinline muted></video></div>
+  <div id="panel">
+    <h1>手の基準ポーズ撮影</h1>
+    <p class="hint">
+      カメラに向かって片手でポーズを作り、対応するキーを押すとランドマークを1サンプル記録します。<br>
+      <b>1</b>=パー(全指伸展) <b>2</b>=グー(全指屈曲) <b>3</b>=ピース(人差し指+中指) <b>4</b>=一本指(人差し指のみ)<br>
+      各ポーズ10〜20サンプルほど、角度を変えながら記録してください。<br>
+      <b>d</b> キーでここまでの記録をJSONファイルとしてダウンロードします。
+    </p>
+    <div id="counts"></div>
+    <p id="status">カメラ初期化中...</p>
+  </div>
+</div>
+
+<script type="module" src="src/calibrate.js"></script>
+</body>
+</html>
