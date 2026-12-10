@@ -26,15 +26,27 @@ function angleBetween(a, b, c) {
   return Math.acos(cos);
 }
 
+// calibration/hand-calibration-halu-baseline.json(パー/グー/ピース/一本指の実測)から算出した
+// 指ごとの「伸展時の平均関節角度(度)」「屈曲時の平均関節角度(度)」。
+// 親指は他指と関節構造が異なり曲げ幅が小さいため、別の範囲になる。
+const CURL_RANGE_DEG = {
+  1: { straight: 169.5, curled: 138.0 }, // Thumb
+  2: { straight: 174.5, curled: 103.7 }, // Index
+  3: { straight: 174.0, curled: 90.5 }, // Middle
+  4: { straight: 174.6, curled: 92.3 }, // Ring
+  5: { straight: 174.1, curled: 98.6 }, // Pinky
+};
+
 // 0(まっすぐ伸びている) 〜 1(完全に曲がっている)
 function fingerCurl(landmarks, fingerIdx) {
   const [a, b, c, d] = FINGERS[fingerIdx].map((i) => landmarks[i]);
-  const angle = angleBetween(a, b, c); // 第1関節の曲がり
-  const angle2 = angleBetween(b, c, d); // 第2関節の曲がり
-  const straight = Math.PI; // 180度=伸びている
-  const curl1 = 1 - Math.min(1, angle / straight);
-  const curl2 = 1 - Math.min(1, angle2 / straight);
-  return Math.min(1, Math.max(0, (curl1 + curl2) / 2));
+  const angle1Deg = (angleBetween(a, b, c) * 180) / Math.PI; // 第1関節の曲がり
+  const angle2Deg = (angleBetween(b, c, d) * 180) / Math.PI; // 第2関節の曲がり
+  const avgDeg = (angle1Deg + angle2Deg) / 2;
+
+  const { straight, curled } = CURL_RANGE_DEG[fingerIdx];
+  const t = (straight - avgDeg) / (straight - curled);
+  return Math.min(1, Math.max(0, t));
 }
 
 function setParam(coreModel, id, value01, { invert = false } = {}) {
