@@ -80,6 +80,29 @@ async function main() {
   if (physics) timed(physics, "evaluate", "physics");
   timed(app.renderer, "render", "render");
 
+  // ライブラリ既定の「呼吸」はParamAngleX/Y/Zにも周期的な揺れ(最大約±7°)を足す。
+  // 顔を追跡している間は頭の向きに偽の揺れが混ざるので、ParamBreath(胸の呼吸)だけ残す。
+  // 顔が検出できていない間は従来のアイドルの揺れに戻す。
+  const breath = model.internalModel.breath;
+  const breathAll = breath ? [...breath.getParameters()] : [];
+  const breathOnly = breathAll.filter((p) => p.parameterId === model.internalModel.idParamBreath);
+  let headBreathOn = true;
+  function setHeadBreath(on) {
+    if (!breath || on === headBreathOn) return;
+    headBreathOn = on;
+    breath.setParameters(on ? breathAll : breathOnly);
+  }
+
+  // 物理演算の出力はloadParametersで元に戻るため、外から読むと値が見えない。
+  // 物理演算の直後(beforeModelUpdate)で値を採取して、体・髪が実際に動いているかをHUDで確認できるようにする。
+  const probe = { AngleX: 0, BodyAngleX: 0, Bangs: 0 };
+  model.internalModel.on("beforeModelUpdate", () => {
+    const core = model.internalModel.coreModel;
+    probe.AngleX = core.getParameterValueById("ParamAngleX");
+    probe.BodyAngleX = core.getParameterValueById("ParamBodyAngleX");
+    probe.Bangs = core.getParameterValueById("Param"); // 前髪横揺れの出力
+  });
+
   window.addEventListener("keydown", (e) => {
     if (e.key === "p") {
       config.physics = !config.physics;
@@ -146,6 +169,7 @@ async function main() {
     }
     applyHandsToModel(model, lastHands);
     if (config.face && faceLandmarker) applyFaceToModel(model, lastFace);
+    setHeadBreath(!(config.face && faceLandmarker && lastFace));
     if (now - lastHud > 500 && mon.latest) {
       lastHud = now;
       const m = mon.latest;
@@ -157,6 +181,10 @@ async function main() {
         `[p]物理:${config.physics ? "ON" : "OFF"}  [g]顔:${config.face ? "ON" : "OFF"}  [a]交互:${config.alternate ? "ON" : "OFF"}  [f]検出上限:${config.detectCap || "無制限"}  [l]ログ保存` +
           (m.heapMB != null ? `  heap ${m.heapMB}MB` : ""),
       ];
+      lines.push(
+        `動き確認(物理後): 頭X ${fmt(probe.AngleX)}  体X ${fmt(probe.BodyAngleX)}  前髪 ${fmt(probe.Bangs)}  ` +
+          `(物理OFFだと体X・前髪は0のまま)`
+      );
       for (const f of mon.findings) lines.push(`⚠ ${f.msg}\n   → ${f.hint}`);
       setStatus(lines.join("\n"));
     }

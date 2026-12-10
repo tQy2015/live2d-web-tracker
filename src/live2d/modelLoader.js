@@ -13,7 +13,9 @@ export async function createApp(canvas) {
 }
 
 export async function loadModel(app, modelUrl) {
-  const model = await PIXI.live2d.Live2DModel.from(modelUrl);
+  // autoFocus/autoHitTest=false: 既定ではマウスの位置に頭・目・体が追従(AngleX±30等を加算)し、
+  // トラッキングとぶつかる(展示PCでマウスが触れると顔が勝手に動く)。トラッキングが唯一の入力にする。
+  const model = await PIXI.live2d.Live2DModel.from(modelUrl, { autoFocus: false, autoHitTest: false });
 
   // マスク(クリッピング)数がデフォルト上限(36)を超えるモデル向けに
   // レンダーテクスチャ数を増やして再初期化する(例: このモデルは69マスク -> 3枚で上限96に拡張)。
