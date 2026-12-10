@@ -60,20 +60,39 @@ async function main() {
 
   const renderRate = makeRate();
   const detectRate = makeRate();
+  const cameraRate = makeRate();
   let lastHud = 0;
+
+  // 実際にカメラの新しいフレームが届いた時だけ検出する(同一フレームの重複検出を避ける)。
+  // requestVideoFrameCallback非対応環境では従来どおり毎ループ検出にフォールバック。
+  const hasRVFC = "requestVideoFrameCallback" in video;
+  let newFrame = !hasRVFC;
+  let lastHands = { Left: null, Right: null };
+  if (hasRVFC) {
+    const onFrame = () => {
+      newFrame = true;
+      cameraRate.tick();
+      video.requestVideoFrameCallback(onFrame);
+    };
+    video.requestVideoFrameCallback(onFrame);
+  }
 
   function loop() {
     const now = performance.now();
-    const t0 = performance.now();
-    const hands = detectHands(handLandmarker, video, now);
-    detectRate.tick(performance.now() - t0);
-    applyHandsToModel(model, hands);
+    if (newFrame) {
+      if (hasRVFC) newFrame = false;
+      const t0 = performance.now();
+      lastHands = detectHands(handLandmarker, video, now);
+      detectRate.tick(performance.now() - t0);
+    }
+    applyHandsToModel(model, lastHands);
     renderRate.tick();
     if (now - lastHud > 500) {
       lastHud = now;
       setStatus(
         header +
           `\nカメラ設定: ${camSettings.width}x${camSettings.height} @${camSettings.frameRate ?? "?"}fps` +
+          `\nカメラ実フレーム: ${hasRVFC ? cameraRate.fps.toFixed(1) + " fps" : "計測不可"}` +
           `\n描画ループ: ${renderRate.fps.toFixed(1)} fps` +
           `\n検出: ${detectRate.fps.toFixed(1)} 回/秒 (平均 ${detectRate.avgMs.toFixed(1)} ms)`
       );
