@@ -53,8 +53,8 @@ async function main() {
   setStatus(header);
 
   // --- 性能の検知・ログ ---------------------------------------------------
-  // キー: p=物理演算ON/OFF  f=検出上限(無制限→30→15回/秒)  l=ログをJSONで保存
-  const config = { physics: true, face: !!faceLandmarker, alternate: false, detectCap: 0, camera: `${camSettings.width}x${camSettings.height}` };
+  // キー: m=マウス追従 p=物理演算ON/OFF  f=検出上限(無制限→30→15回/秒)  l=ログをJSONで保存
+  const config = { physics: true, mouse: false, face: !!faceLandmarker, alternate: false, detectCap: 0, camera: `${camSettings.width}x${camSettings.height}` };
   const mon = createPerfMonitor({
     getConfig: () => config,
     getHeapMB: () => (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null),
@@ -111,6 +111,12 @@ async function main() {
     } else if (e.key === "f") {
       config.detectCap = { 0: 30, 30: 15, 15: 0 }[config.detectCap];
       mon.note(`検出上限 ${config.detectCap || "無制限"}${config.detectCap ? "回/秒" : ""}`);
+    } else if (e.key === "m") {
+      // マウス追従(頭・目・体がマウス位置を向く)。既定OFF。ONはデモ・確認用。
+      config.mouse = !config.mouse;
+      model.automator.autoFocus = config.mouse;
+      if (!config.mouse) model.internalModel.focusController.focus(0, 0, true); // 向きを正面に戻す
+      mon.note(`マウス追従 ${config.mouse ? "ON" : "OFF"}`);
     } else if (e.key === "g" && faceLandmarker) {
       config.face = !config.face;
       mon.note(`顔トラッキング ${config.face ? "ON" : "OFF"}`);
@@ -178,7 +184,7 @@ async function main() {
         `カメラ設定: ${camSettings.width}x${camSettings.height} @${camSettings.frameRate ?? "?"}fps  実フレーム: ${hasRVFC ? fmt(m.camera.perSec) + "fps" : "計測不可"}`,
         `描画: ${fmt(m.renderFps)}fps  最大フレーム ${m.frameMaxMs.toFixed(0)}ms  引っかかり ${m.jank}`,
         `手検出: ${fmt(m.detect.perSec)}回/秒 平均${fmt(m.detect.avgMs)}ms  顔検出: ${fmt(m.face.perSec)}回/秒 平均${fmt(m.face.avgMs)}ms\n更新${fmt(m.update.avgMs)}ms(物理${fmt(m.physics.avgMs)}ms)  描画発行${fmt(m.render.avgMs)}ms`,
-        `[p]物理:${config.physics ? "ON" : "OFF"}  [g]顔:${config.face ? "ON" : "OFF"}  [a]交互:${config.alternate ? "ON" : "OFF"}  [f]検出上限:${config.detectCap || "無制限"}  [l]ログ保存` +
+        `[p]物理:${config.physics ? "ON" : "OFF"}  [m]マウス追従:${config.mouse ? "ON" : "OFF"}  [g]顔:${config.face ? "ON" : "OFF"}  [a]交互:${config.alternate ? "ON" : "OFF"}  [f]検出上限:${config.detectCap || "無制限"}  [l]ログ保存` +
           (m.heapMB != null ? `  heap ${m.heapMB}MB` : ""),
       ];
       lines.push(
