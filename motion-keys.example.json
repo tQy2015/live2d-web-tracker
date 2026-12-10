@@ -1,0 +1,6 @@
+{
+  "bindings": {
+    "q": { "group": "Greeting", "index": 0 },
+    "w": { "file": "motions/smile.motion3.json" }
+  }
+}

@@ -6,6 +6,7 @@ import { applyFaceToModel } from "./tracking/faceMapper.js";
 import { createFaceMixer } from "./tracking/faceMix.js";
 import { applyHandsToModel } from "./tracking/fingerMapper.js";
 import { beginFrame as beginSmoothingFrame } from "./tracking/smoothing.js";
+import { setupMotionKeys } from "./live2d/motionKeys.js";
 import { createPerfMonitor } from "./perf/perfMonitor.js";
 
 const MODEL_URL = "./models/halu/春3修正.model3.json";
@@ -54,7 +55,7 @@ async function main() {
   setStatus(header);
 
   // --- 性能の検知・ログ ---------------------------------------------------
-  // キー: m=マウス追従 p=物理演算ON/OFF  f=検出上限(無制限→30→15回/秒)  l=ログをJSONで保存
+  // キー: m=マウス追従(モーションのキーは motionKeys.js) p=物理演算ON/OFF  f=検出上限(無制限→30→15回/秒)  l=ログをJSONで保存
   const config = { physics: true, mouse: false, face: !!faceLandmarker, alternate: false, detectCap: 0, camera: `${camSettings.width}x${camSettings.height}` };
   const mon = createPerfMonitor({
     getConfig: () => config,
@@ -104,6 +105,8 @@ async function main() {
     probe.BodyAngleX = core.getParameterValueById("ParamBodyAngleX");
     probe.Bangs = core.getParameterValueById("Param"); // 前髪横揺れの出力
   });
+
+  const motionKeys = await setupMotionKeys(model, { note: (t) => mon.note(t) });
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "p") {
@@ -197,6 +200,16 @@ async function main() {
         `動き確認(物理後): 頭X ${fmt(probe.AngleX)}  体X ${fmt(probe.BodyAngleX)}  前髪 ${fmt(probe.Bangs)}  ` +
           `(物理OFFだと体X・前髪は0のまま)`
       );
+      lines.push(
+        motionKeys.bindings.length
+          ? "モーション: " +
+              motionKeys.bindings.map((b) => `[${b.key}]${b.label}${b.conflicts?.length ? "⚠" : ""}`).join(" ") +
+              `  [Esc]停止` +
+              (motionKeys.playing ? `  再生中: ${motionKeys.playing}` : "")
+          : "モーション: 未登録(model3.jsonのMotions か motion-keys.json に登録)"
+      );
+      const clash = motionKeys.bindings.filter((b) => b.conflicts?.length);
+      for (const b of clash) lines.push(`⚠ モーション「${b.label}」に ${b.conflicts.join(",")} の曲線あり → 再生中はトラッキングが効かない`);
       for (const f of mon.findings) lines.push(`⚠ ${f.msg}\n   → ${f.hint}`);
       setStatus(lines.join("\n"));
     }

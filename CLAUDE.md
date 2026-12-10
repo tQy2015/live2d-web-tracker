@@ -41,6 +41,12 @@ ln -s ~/Dropbox/melon/live2d-web-tracker/models/halu models/halu   # モデル�
 `f` 検出上限(無制限→30→15回/秒) ／ `m` マウス追従 ／ **`l` 性能ログをJSON保存**。
 HUD に FPS・検出時間・警告と対策ヒントが出る。対策の候補は `~/repo/melon-active/live2d-web-tracker/docs/performance-notes.md`。
 
+### モーションのキー再生
+
+- モデルの `.model3.json` の `Motions` に登録されたものは、`q w e r t y u i o z x c v b n` が自動で割り当たる（HUD に一覧。`Idle` グループは自動再生用なので除外）。`Esc` で停止
+- モデルに未登録のファイルを使うときは、`motion-keys.json`（例: `motion-keys.example.json`）で `{"w": {"file": "motions/smile.motion3.json"}}`（モデルフォルダ基準）と指定する
+- 頭・目・口・視線・眉・手の曲線を含むモーションは、読み込み時に HUD と console で警告（再生中はトラッキングが効かないため。`docs/motion-mix.md`）
+
 ## 実機確認でやること（Mac・2026-12-10 時点で未確認の項目）
 
 - 性能: HUD の数値を見て、警告が出るか確認。`p`/`a`/`f` を切り替えて前後を比較 → `l` でログを保存して持ち帰る
