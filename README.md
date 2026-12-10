@@ -8,7 +8,7 @@ Live2Dモデルを使い、ブラウザ上でカメラによる上半身(顔・�
 1. Live2D公式サイトからCubism SDK for Webをダウンロードし、ライセンスに同意して取得した
    `Core/live2dcubismcore.min.js` を `vendor/pixi-live2d-display/` に配置する
    (詳細は `vendor/pixi-live2d-display/README.md`)
-2. `npm install`
+2. `npm install` → `./scripts/setup-vendor.sh`（vendor/ を自動で組み立てる。1.のCoreは `CUBISM_SDK_DIR` か既定のDropbox SDKから取る）
 3. Live2Dモデル一式を `models/<モデル名>/` に配置(または該当パスへシンボリックリンク)
 4. `src/main.js` の `MODEL_URL` を対象モデルの `.model3.json` パスに合わせる
 5. `./scripts/serve.sh` でローカルサーバ起動 → `http://localhost:8000` をChrome/Safariで開く
