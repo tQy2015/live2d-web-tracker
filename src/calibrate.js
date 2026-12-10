@@ -34,6 +34,14 @@ async function main() {
         : `手が検出されていません(「${pose}」は未記録)`;
       renderCounts(samples);
     },
+    onReset: () => {
+      status.textContent = "全ポーズのサンプルをリセットしました";
+      renderCounts(samples);
+    },
+    onUndo: (pose) => {
+      status.textContent = `「${pose}」の直前の1件を取り消しました`;
+      renderCounts(samples);
+    },
   });
   renderCounts(samples);
 
