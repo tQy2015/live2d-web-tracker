@@ -1,6 +1,8 @@
 import { createApp, loadModel } from "./live2d/modelLoader.js";
 import { setupScaleController } from "./live2d/scaleController.js";
 import { createHandLandmarker, detectHands } from "./tracking/handLandmarker.js";
+import { createFaceLandmarker, detectFace } from "./tracking/faceLandmarker.js";
+import { applyFaceToModel } from "./tracking/faceMapper.js";
 import { applyHandsToModel } from "./tracking/fingerMapper.js";
 import { beginFrame as beginSmoothingFrame } from "./tracking/smoothing.js";
 import { createPerfMonitor } from "./perf/perfMonitor.js";
@@ -39,12 +41,20 @@ async function main() {
   setStatus("ハンドトラッキング初期化中...");
   const handLandmarker = await createHandLandmarker();
 
+  setStatus("顔トラッキング初期化中...");
+  let faceLandmarker = null;
+  try {
+    faceLandmarker = await createFaceLandmarker();
+  } catch (err) {
+    console.error("顔トラッキングの初期化に失敗(手のみで続行):", err);
+  }
+
   const header = "トラッキング中 (1:通常サイズ 2:小サイズ)";
   setStatus(header);
 
   // --- 性能の検知・ログ ---------------------------------------------------
   // キー: p=物理演算ON/OFF  f=検出上限(無制限→30→15回/秒)  l=ログをJSONで保存
-  const config = { physics: true, detectCap: 0, camera: `${camSettings.width}x${camSettings.height}` };
+  const config = { physics: true, face: !!faceLandmarker, alternate: false, detectCap: 0, camera: `${camSettings.width}x${camSettings.height}` };
   const mon = createPerfMonitor({
     getConfig: () => config,
     getHeapMB: () => (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null),
@@ -78,6 +88,12 @@ async function main() {
     } else if (e.key === "f") {
       config.detectCap = { 0: 30, 30: 15, 15: 0 }[config.detectCap];
       mon.note(`検出上限 ${config.detectCap || "無制限"}${config.detectCap ? "回/秒" : ""}`);
+    } else if (e.key === "g" && faceLandmarker) {
+      config.face = !config.face;
+      mon.note(`顔トラッキング ${config.face ? "ON" : "OFF"}`);
+    } else if (e.key === "a") {
+      config.alternate = !config.alternate;
+      mon.note(`手と顔の交互検出 ${config.alternate ? "ON" : "OFF"}`);
     } else if (e.key === "l") {
       mon.download();
     }
@@ -91,6 +107,8 @@ async function main() {
   const hasRVFC = "requestVideoFrameCallback" in video;
   let newFrame = !hasRVFC;
   let lastHands = { Left: null, Right: null };
+  let lastFace = null;
+  let detectNo = 0;
   if (hasRVFC) {
     const onFrame = () => {
       newFrame = true;
@@ -110,11 +128,24 @@ async function main() {
     if (newFrame && !capped) {
       if (hasRVFC) newFrame = false;
       lastDetectAt = now;
-      const t0 = performance.now();
-      lastHands = detectHands(handLandmarker, video, now);
-      mon.mark("detect", performance.now() - t0);
+      detectNo++;
+      // 交互モード: 手と顔を別々のカメラフレームで検出して1フレームあたりの負荷を下げる
+      const useFace = config.face && faceLandmarker;
+      const doHand = !useFace || !config.alternate || detectNo % 2 === 0;
+      const doFace = useFace && (!config.alternate || detectNo % 2 === 1);
+      if (doHand) {
+        const t0 = performance.now();
+        lastHands = detectHands(handLandmarker, video, now);
+        mon.mark("detect", performance.now() - t0);
+      }
+      if (doFace) {
+        const t1 = performance.now();
+        lastFace = detectFace(faceLandmarker, video, now);
+        mon.mark("face", performance.now() - t1);
+      }
     }
     applyHandsToModel(model, lastHands);
+    if (config.face && faceLandmarker) applyFaceToModel(model, lastFace);
     if (now - lastHud > 500 && mon.latest) {
       lastHud = now;
       const m = mon.latest;
@@ -122,8 +153,8 @@ async function main() {
         header,
         `カメラ設定: ${camSettings.width}x${camSettings.height} @${camSettings.frameRate ?? "?"}fps  実フレーム: ${hasRVFC ? fmt(m.camera.perSec) + "fps" : "計測不可"}`,
         `描画: ${fmt(m.renderFps)}fps  最大フレーム ${m.frameMaxMs.toFixed(0)}ms  引っかかり ${m.jank}`,
-        `検出: ${fmt(m.detect.perSec)}回/秒 平均${fmt(m.detect.avgMs)}ms  更新${fmt(m.update.avgMs)}ms(物理${fmt(m.physics.avgMs)}ms)  描画発行${fmt(m.render.avgMs)}ms`,
-        `[p]物理:${config.physics ? "ON" : "OFF"}  [f]検出上限:${config.detectCap || "無制限"}  [l]ログ保存` +
+        `手検出: ${fmt(m.detect.perSec)}回/秒 平均${fmt(m.detect.avgMs)}ms  顔検出: ${fmt(m.face.perSec)}回/秒 平均${fmt(m.face.avgMs)}ms\n更新${fmt(m.update.avgMs)}ms(物理${fmt(m.physics.avgMs)}ms)  描画発行${fmt(m.render.avgMs)}ms`,
+        `[p]物理:${config.physics ? "ON" : "OFF"}  [g]顔:${config.face ? "ON" : "OFF"}  [a]交互:${config.alternate ? "ON" : "OFF"}  [f]検出上限:${config.detectCap || "無制限"}  [l]ログ保存` +
           (m.heapMB != null ? `  heap ${m.heapMB}MB` : ""),
       ];
       for (const f of mon.findings) lines.push(`⚠ ${f.msg}\n   → ${f.hint}`);

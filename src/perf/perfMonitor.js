@@ -77,6 +77,7 @@ export function createPerfMonitor({ getConfig = () => ({}), onEvent = () => {}, 
       frameMaxMs: frameMax,
       jank,
       detect: stat("detect"),
+      face: stat("face"),
       camera: stat("camera"),
       update: stat("update"),
       physics: stat("physics"),
@@ -183,11 +184,19 @@ export function analyze(s) {
       hint: "検出上限を30/15回/秒に(キー f)／カメラ解像度を下げる／delegate:GPUを試す",
     });
   }
-  if (s.detect.busy > T.detectBusyRatio) {
+  const detectBusy = s.detect.busy + (s.face?.busy ?? 0); // 手+顔
+  if (detectBusy > T.detectBusyRatio) {
     out.push({
       code: "DETECT_BLOCKING",
-      msg: `検出が時間の ${(s.detect.busy * 100).toFixed(0)}% を占有し描画を押しのけている`,
-      hint: "検出をWeb Workerへ逃がす／検出上限を下げる(キー f)",
+      msg: `検出(手+顔)が時間の ${(detectBusy * 100).toFixed(0)}% を占有し描画を押しのけている`,
+      hint: "手と顔を交互のフレームで検出(キー a)／検出上限を下げる(キー f)／顔を切る(キー g)／Web Workerへ逃がす",
+    });
+  }
+  if ((s.face?.avgMs ?? 0) > T.detectAvgMsHigh) {
+    out.push({
+      code: "FACE_HEAVY",
+      msg: `顔検出が1回 ${s.face.avgMs.toFixed(1)}ms(最大${s.face.maxMs.toFixed(0)}ms)`,
+      hint: "交互検出(キー a)／検出上限(キー f)／顔を切って比較(キー g)",
     });
   }
   if (s.physics.avgMs > T.physicsAvgMsHigh) {
@@ -221,7 +230,8 @@ export function analyze(s) {
   if (s.renderFps > 0 && s.renderFps < T.renderFpsLow) {
     // 総合: 何が一番フレームを食っているか
     const parts = [
-      ["検出", perFrame(s.detect)],
+      ["手検出", perFrame(s.detect)],
+      ["顔検出", perFrame(s.face ?? { busy: 0 })],
       ["モデル更新(物理含む)", perFrame(s.update)],
       ["描画発行", perFrame(s.render)],
     ].sort((a, b) => b[1] - a[1]);
