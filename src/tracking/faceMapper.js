@@ -8,7 +8,7 @@
 // ★符号・係数は実機未確認の初期値。Mac実機で「右を向く→モデルも(鏡のように)動くか」を見て、
 //   下のSIGN/GAINを調整する。
 
-import { smooth, clearSmoothing } from "./smoothing.js";
+import { smooth } from "./smoothing.js";
 
 // 鏡のように動かす(ユーザーが右を向く→画面上のモデルも画面右を向く)のが既定。
 export const SIGN = { yaw: 1, pitch: 1, roll: 1, eyeX: 1, eyeY: 1 };
@@ -49,10 +49,7 @@ function setNorm(core, id, v01, tauMs) {
 
 export function applyFaceToModel(model, face) {
   const core = model.internalModel.coreModel;
-  if (!face) {
-    clearSmoothing("Param"); // 手は"Hand"始まりなので影響しない
-    return;
-  }
+  if (!face) return; // 通常は faceMix.js が NEUTRAL を渡すので null は来ない
   const b = face.blendshapes;
   const h = face.head;
 

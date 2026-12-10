@@ -3,6 +3,7 @@ import { setupScaleController } from "./live2d/scaleController.js";
 import { createHandLandmarker, detectHands } from "./tracking/handLandmarker.js";
 import { createFaceLandmarker, detectFace } from "./tracking/faceLandmarker.js";
 import { applyFaceToModel } from "./tracking/faceMapper.js";
+import { createFaceMixer } from "./tracking/faceMix.js";
 import { applyHandsToModel } from "./tracking/fingerMapper.js";
 import { beginFrame as beginSmoothingFrame } from "./tracking/smoothing.js";
 import { createPerfMonitor } from "./perf/perfMonitor.js";
@@ -80,18 +81,19 @@ async function main() {
   if (physics) timed(physics, "evaluate", "physics");
   timed(app.renderer, "render", "render");
 
-  // ライブラリ既定の「呼吸」はParamAngleX/Y/Zにも周期的な揺れ(最大約±7°)を足す。
-  // 顔を追跡している間は頭の向きに偽の揺れが混ざるので、ParamBreath(胸の呼吸)だけ残す。
-  // 顔が検出できていない間は従来のアイドルの揺れに戻す。
+  // ライブラリ既定の「呼吸」はParamAngleX/Y/Zにも周期的な揺れ(最大約±7°)を足す(加算)。
+  // 顔を追跡している間は頭の向きに偽の揺れが混ざるので、頭まわりの呼吸の重みを (1 - 顔の重み) にする。
+  // 重みは連続的に変わるので、顔の検出が途切れても揺れが突然出入りしない。ParamBreath(胸)は常に全開。
   const breath = model.internalModel.breath;
-  const breathAll = breath ? [...breath.getParameters()] : [];
-  const breathOnly = breathAll.filter((p) => p.parameterId === model.internalModel.idParamBreath);
-  let headBreathOn = true;
-  function setHeadBreath(on) {
-    if (!breath || on === headBreathOn) return;
-    headBreathOn = on;
-    breath.setParameters(on ? breathAll : breathOnly);
+  const breathParams = (breath ? [...breath.getParameters()] : []).map((p) => ({
+    p,
+    base: p.weight,
+    head: p.parameterId !== model.internalModel.idParamBreath,
+  }));
+  function setHeadBreathWeight(faceWeight) {
+    for (const b of breathParams) b.p.weight = b.head ? b.base * (1 - faceWeight) : b.base;
   }
+  const faceMixer = createFaceMixer();
 
   // 物理演算の出力はloadParametersで元に戻るため、外から読むと値が見えない。
   // 物理演算の直後(beforeModelUpdate)で値を採取して、体・髪が実際に動いているかをHUDで確認できるようにする。
@@ -174,8 +176,12 @@ async function main() {
       }
     }
     applyHandsToModel(model, lastHands);
-    if (config.face && faceLandmarker) applyFaceToModel(model, lastFace);
-    setHeadBreath(!(config.face && faceLandmarker && lastFace));
+    if (faceLandmarker) {
+      // 顔の有無は重みで連続的に扱う。OFF時・見失い時も無表情の正面へ戻して書き続ける(固まらない)
+      const mixed = faceMixer.update(lastFace, now, config.face);
+      applyFaceToModel(model, mixed.frame);
+      setHeadBreathWeight(mixed.weight);
+    }
     if (now - lastHud > 500 && mon.latest) {
       lastHud = now;
       const m = mon.latest;
