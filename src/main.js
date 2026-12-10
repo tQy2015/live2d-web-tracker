@@ -2,6 +2,7 @@ import { createApp, loadModel } from "./live2d/modelLoader.js";
 import { setupScaleController } from "./live2d/scaleController.js";
 import { createHandLandmarker, detectHands } from "./tracking/handLandmarker.js";
 import { applyHandsToModel } from "./tracking/fingerMapper.js";
+import { createPerfMonitor } from "./perf/perfMonitor.js";
 
 const MODEL_URL = "./models/halu/春3修正.model3.json";
 
@@ -25,24 +26,6 @@ async function startWebcam() {
   return st;
 }
 
-// 1秒ごとに平均値を出すカウンタ(FPS計測用)
-function makeRate() {
-  let n = 0, sumMs = 0, since = performance.now(), fps = 0, avgMs = 0;
-  return {
-    tick(durMs = 0) {
-      n++; sumMs += durMs;
-      const now = performance.now();
-      if (now - since >= 1000) {
-        fps = (n * 1000) / (now - since);
-        avgMs = sumMs / n;
-        n = 0; sumMs = 0; since = now;
-      }
-    },
-    get fps() { return fps; },
-    get avgMs() { return avgMs; },
-  };
-}
-
 async function main() {
   setStatus("カメラ初期化中...");
   const camSettings = await startWebcam();
@@ -58,10 +41,49 @@ async function main() {
   const header = "トラッキング中 (1:通常サイズ 2:小サイズ)";
   setStatus(header);
 
-  const renderRate = makeRate();
-  const detectRate = makeRate();
-  const cameraRate = makeRate();
+  // --- 性能の検知・ログ ---------------------------------------------------
+  // キー: p=物理演算ON/OFF  f=検出上限(無制限→30→15回/秒)  l=ログをJSONで保存
+  const config = { physics: true, detectCap: 0, camera: `${camSettings.width}x${camSettings.height}` };
+  const mon = createPerfMonitor({
+    getConfig: () => config,
+    getHeapMB: () => (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null),
+    onEvent: (ev) => {
+      if (ev.type === "raise") console.warn(`[perf] ${ev.code}: ${ev.msg}\n  → ${ev.hint}`);
+      else if (ev.type === "clear") console.info(`[perf] 解除: ${ev.code}`);
+      else console.info(`[perf] ${ev.msg}`, ev.config);
+    },
+  });
+
+  // 区間の所要時間を計測するためのラップ(元の動作は変えない)
+  function timed(obj, method, name) {
+    const orig = obj[method].bind(obj);
+    obj[method] = (...args) => {
+      const t = performance.now();
+      const r = orig(...args);
+      mon.mark(name, performance.now() - t);
+      return r;
+    };
+  }
+  timed(model.internalModel, "update", "update");
+  const physics = model.internalModel.physics;
+  if (physics) timed(physics, "evaluate", "physics");
+  timed(app.renderer, "render", "render");
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "p") {
+      config.physics = !config.physics;
+      model.internalModel.physics = config.physics ? physics : null;
+      mon.note(`物理演算 ${config.physics ? "ON" : "OFF"}`);
+    } else if (e.key === "f") {
+      config.detectCap = { 0: 30, 30: 15, 15: 0 }[config.detectCap];
+      mon.note(`検出上限 ${config.detectCap || "無制限"}${config.detectCap ? "回/秒" : ""}`);
+    } else if (e.key === "l") {
+      mon.download();
+    }
+  });
+
   let lastHud = 0;
+  let lastDetectAt = 0;
 
   // 実際にカメラの新しいフレームが届いた時だけ検出する(同一フレームの重複検出を避ける)。
   // requestVideoFrameCallback非対応環境では従来どおり毎ループ検出にフォールバック。
@@ -71,31 +93,39 @@ async function main() {
   if (hasRVFC) {
     const onFrame = () => {
       newFrame = true;
-      cameraRate.tick();
+      mon.mark("camera", 0);
       video.requestVideoFrameCallback(onFrame);
     };
     video.requestVideoFrameCallback(onFrame);
   }
 
+  const fmt = (x) => x.toFixed(1);
+
   function loop() {
     const now = performance.now();
-    if (newFrame) {
+    mon.frame(now);
+    const capped = config.detectCap && now - lastDetectAt < 1000 / config.detectCap;
+    if (newFrame && !capped) {
       if (hasRVFC) newFrame = false;
+      lastDetectAt = now;
       const t0 = performance.now();
       lastHands = detectHands(handLandmarker, video, now);
-      detectRate.tick(performance.now() - t0);
+      mon.mark("detect", performance.now() - t0);
     }
     applyHandsToModel(model, lastHands);
-    renderRate.tick();
-    if (now - lastHud > 500) {
+    if (now - lastHud > 500 && mon.latest) {
       lastHud = now;
-      setStatus(
-        header +
-          `\nカメラ設定: ${camSettings.width}x${camSettings.height} @${camSettings.frameRate ?? "?"}fps` +
-          `\nカメラ実フレーム: ${hasRVFC ? cameraRate.fps.toFixed(1) + " fps" : "計測不可"}` +
-          `\n描画ループ: ${renderRate.fps.toFixed(1)} fps` +
-          `\n検出: ${detectRate.fps.toFixed(1)} 回/秒 (平均 ${detectRate.avgMs.toFixed(1)} ms)`
-      );
+      const m = mon.latest;
+      const lines = [
+        header,
+        `カメラ設定: ${camSettings.width}x${camSettings.height} @${camSettings.frameRate ?? "?"}fps  実フレーム: ${hasRVFC ? fmt(m.camera.perSec) + "fps" : "計測不可"}`,
+        `描画: ${fmt(m.renderFps)}fps  最大フレーム ${m.frameMaxMs.toFixed(0)}ms  引っかかり ${m.jank}`,
+        `検出: ${fmt(m.detect.perSec)}回/秒 平均${fmt(m.detect.avgMs)}ms  更新${fmt(m.update.avgMs)}ms(物理${fmt(m.physics.avgMs)}ms)  描画発行${fmt(m.render.avgMs)}ms`,
+        `[p]物理:${config.physics ? "ON" : "OFF"}  [f]検出上限:${config.detectCap || "無制限"}  [l]ログ保存` +
+          (m.heapMB != null ? `  heap ${m.heapMB}MB` : ""),
+      ];
+      for (const f of mon.findings) lines.push(`⚠ ${f.msg}\n   → ${f.hint}`);
+      setStatus(lines.join("\n"));
     }
     requestAnimationFrame(loop);
   }
