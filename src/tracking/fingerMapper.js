@@ -49,12 +49,55 @@ function fingerCurl(landmarks, fingerIdx) {
   return Math.min(1, Math.max(0, t));
 }
 
-function setParam(coreModel, id, value01, { invert = false } = {}) {
+// --- スムージング ---------------------------------------------------------
+// 検出のブレがそのままモデルの動きに出てガクつくのを抑えるため、0..1の正規化値に
+// 指数移動平均(ローパス)をかける。時定数ベースなのでフレームレートに依存しない。
+// 検出は描画より遅いことがあるが、描画フレームごとに目標値へ近づけるので間も補間される。
+// tauMs を小さくすると追従が速く(ブレは残る)、大きくすると滑らか(遅れる)。
+let SMOOTH_TAU_MS = 60;
+export function setSmoothingTau(ms) {
+  SMOOTH_TAU_MS = Math.max(0, ms);
+}
+
+const smoothState = new Map(); // パラメータID → 現在の平滑化済み値(0..1)
+let lastTickMs = null;
+let dtMs = 16;
+
+// 全パラメータ共通のdtを1フレームに1回だけ更新する
+function beginFrame() {
+  const now = performance.now();
+  dtMs = lastTickMs == null ? 16 : Math.min(100, now - lastTickMs); // 停止後の飛び過ぎ防止
+  lastTickMs = now;
+}
+
+function smooth(id, target, wrap) {
+  const prev = smoothState.get(id);
+  if (prev === undefined || SMOOTH_TAU_MS === 0) {
+    smoothState.set(id, target);
+    return target;
+  }
+  const alpha = 1 - Math.exp(-dtMs / SMOOTH_TAU_MS);
+  let diff = target - prev;
+  if (wrap) diff -= Math.round(diff); // 0..1が輪になっている値は近い側の向きに回す
+  let v = prev + diff * alpha;
+  if (wrap) v -= Math.floor(v);
+  smoothState.set(id, v);
+  return v;
+}
+
+function clearSmoothing(prefix) {
+  for (const key of smoothState.keys()) {
+    if (key.startsWith(prefix)) smoothState.delete(key);
+  }
+}
+
+function setParam(coreModel, id, value01, { invert = false, wrap = false, noSmooth = false } = {}) {
   const index = coreModel.getParameterIndex(id);
   if (index < 0) return; // モデルにこのパラメータが無ければ無視
   const min = coreModel.getParameterMinimumValue(index);
   const max = coreModel.getParameterMaximumValue(index);
-  const v = invert ? 1 - value01 : value01;
+  const raw = invert ? 1 - value01 : value01;
+  const v = noSmooth ? raw : smooth(id, raw, wrap);
   coreModel.setParameterValueByIndex(index, min + (max - min) * v);
 }
 
@@ -63,8 +106,12 @@ export function applyHandToModel(model, side, landmarks) {
   const coreModel = model.internalModel.coreModel;
   const prefix = `Hand${side}`;
 
-  setParam(coreModel, `${prefix}Found`, landmarks ? 1 : 0);
-  if (!landmarks) return;
+  // Foundは0/1の切替なのでスムージングしない
+  setParam(coreModel, `${prefix}Found`, landmarks ? 1 : 0, { noSmooth: true });
+  if (!landmarks) {
+    clearSmoothing(prefix); // 再検出時に古い位置から滑ってこないよう、状態を捨てて即座に追従させる
+    return;
+  }
 
   const wrist = landmarks[0];
   const middleMcp = landmarks[9];
@@ -80,9 +127,9 @@ export function applyHandToModel(model, side, landmarks) {
   const dx = middleMcp.x - wrist.x;
   const dy = middleMcp.y - wrist.y;
   const angle = Math.atan2(dy, dx); // -PI..PI
-  setParam(coreModel, `${prefix}AngleX`, (angle + Math.PI) / (2 * Math.PI));
+  setParam(coreModel, `${prefix}AngleX`, (angle + Math.PI) / (2 * Math.PI), { wrap: true });
   if (coreModel.getParameterIndex(`${prefix}AngleZ`) >= 0) {
-    setParam(coreModel, `${prefix}AngleZ`, (angle + Math.PI) / (2 * Math.PI));
+    setParam(coreModel, `${prefix}AngleZ`, (angle + Math.PI) / (2 * Math.PI), { wrap: true });
   }
 
   const FINGER_NAMES = {
@@ -99,6 +146,7 @@ export function applyHandToModel(model, side, landmarks) {
 }
 
 export function applyHandsToModel(model, hands) {
+  beginFrame();
   applyHandToModel(model, "Right", hands.Right);
   applyHandToModel(model, "Left", hands.Left);
 }
