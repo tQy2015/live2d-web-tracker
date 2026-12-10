@@ -1,6 +1,9 @@
 // MediaPipe Hand Landmarker(21点) → Live2D指パラメータへの変換。
 // Kalidokitは指をサポートしないため自作。
 //
+import { smooth, clearSmoothing } from "./smoothing.js";
+export { setSmoothingTau } from "./smoothing.js";
+
 // 対象パラメータ(学生モデル春3修正.cdi3.jsonで確認済み、ParamGroup8=右手/ParamGroup10=左手):
 //   Hand{Right,Left}Found, Hand{Right,Left}AngleX/Z, Hand{Right,Left}PositionX/Y/Z,
 //   Hand{Right,Left}Finger_{1_Thumb,2_Index,3_Middle,4_Ring,5_Pinky}
@@ -49,55 +52,13 @@ function fingerCurl(landmarks, fingerIdx) {
   return Math.min(1, Math.max(0, t));
 }
 
-// --- スムージング ---------------------------------------------------------
-// 検出のブレがそのままモデルの動きに出てガクつくのを抑えるため、0..1の正規化値に
-// 指数移動平均(ローパス)をかける。時定数ベースなのでフレームレートに依存しない。
-// 検出は描画より遅いことがあるが、描画フレームごとに目標値へ近づけるので間も補間される。
-// tauMs を小さくすると追従が速く(ブレは残る)、大きくすると滑らか(遅れる)。
-let SMOOTH_TAU_MS = 60;
-export function setSmoothingTau(ms) {
-  SMOOTH_TAU_MS = Math.max(0, ms);
-}
-
-const smoothState = new Map(); // パラメータID → 現在の平滑化済み値(0..1)
-let lastTickMs = null;
-let dtMs = 16;
-
-// 全パラメータ共通のdtを1フレームに1回だけ更新する
-function beginFrame() {
-  const now = performance.now();
-  dtMs = lastTickMs == null ? 16 : Math.min(100, now - lastTickMs); // 停止後の飛び過ぎ防止
-  lastTickMs = now;
-}
-
-function smooth(id, target, wrap) {
-  const prev = smoothState.get(id);
-  if (prev === undefined || SMOOTH_TAU_MS === 0) {
-    smoothState.set(id, target);
-    return target;
-  }
-  const alpha = 1 - Math.exp(-dtMs / SMOOTH_TAU_MS);
-  let diff = target - prev;
-  if (wrap) diff -= Math.round(diff); // 0..1が輪になっている値は近い側の向きに回す
-  let v = prev + diff * alpha;
-  if (wrap) v -= Math.floor(v);
-  smoothState.set(id, v);
-  return v;
-}
-
-function clearSmoothing(prefix) {
-  for (const key of smoothState.keys()) {
-    if (key.startsWith(prefix)) smoothState.delete(key);
-  }
-}
-
 function setParam(coreModel, id, value01, { invert = false, wrap = false, noSmooth = false } = {}) {
   const index = coreModel.getParameterIndex(id);
   if (index < 0) return; // モデルにこのパラメータが無ければ無視
   const min = coreModel.getParameterMinimumValue(index);
   const max = coreModel.getParameterMaximumValue(index);
   const raw = invert ? 1 - value01 : value01;
-  const v = noSmooth ? raw : smooth(id, raw, wrap);
+  const v = noSmooth ? raw : smooth(id, raw, { wrap });
   coreModel.setParameterValueByIndex(index, min + (max - min) * v);
 }
 
@@ -146,7 +107,6 @@ export function applyHandToModel(model, side, landmarks) {
 }
 
 export function applyHandsToModel(model, hands) {
-  beginFrame();
   applyHandToModel(model, "Right", hands.Right);
   applyHandToModel(model, "Left", hands.Left);
 }

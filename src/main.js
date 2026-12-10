@@ -2,6 +2,7 @@ import { createApp, loadModel } from "./live2d/modelLoader.js";
 import { setupScaleController } from "./live2d/scaleController.js";
 import { createHandLandmarker, detectHands } from "./tracking/handLandmarker.js";
 import { applyHandsToModel } from "./tracking/fingerMapper.js";
+import { beginFrame as beginSmoothingFrame } from "./tracking/smoothing.js";
 import { createPerfMonitor } from "./perf/perfMonitor.js";
 
 const MODEL_URL = "./models/halu/春3修正.model3.json";
@@ -104,6 +105,7 @@ async function main() {
   function loop() {
     const now = performance.now();
     mon.frame(now);
+    beginSmoothingFrame(); // スムージングのdtは1フレームに1回だけ更新(手・顔で共有)
     const capped = config.detectCap && now - lastDetectAt < 1000 / config.detectCap;
     if (newFrame && !capped) {
       if (hasRVFC) newFrame = false;
