@@ -15,16 +15,37 @@ function setStatus(text) {
 
 async function startWebcam() {
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: 640, height: 480 },
+    video: { width: 640, height: 480, frameRate: { ideal: 60 } },
     audio: false,
   });
   video.srcObject = stream;
   await video.play();
+  const st = stream.getVideoTracks()[0].getSettings();
+  console.log("camera settings", st);
+  return st;
+}
+
+// 1秒ごとに平均値を出すカウンタ(FPS計測用)
+function makeRate() {
+  let n = 0, sumMs = 0, since = performance.now(), fps = 0, avgMs = 0;
+  return {
+    tick(durMs = 0) {
+      n++; sumMs += durMs;
+      const now = performance.now();
+      if (now - since >= 1000) {
+        fps = (n * 1000) / (now - since);
+        avgMs = sumMs / n;
+        n = 0; sumMs = 0; since = now;
+      }
+    },
+    get fps() { return fps; },
+    get avgMs() { return avgMs; },
+  };
 }
 
 async function main() {
   setStatus("カメラ初期化中...");
-  await startWebcam();
+  const camSettings = await startWebcam();
 
   setStatus("Live2Dモデル読み込み中...");
   const app = await createApp(canvas);
@@ -34,12 +55,29 @@ async function main() {
   setStatus("ハンドトラッキング初期化中...");
   const handLandmarker = await createHandLandmarker();
 
-  setStatus("トラッキング中 (1:通常サイズ 2:小サイズ)");
+  const header = "トラッキング中 (1:通常サイズ 2:小サイズ)";
+  setStatus(header);
+
+  const renderRate = makeRate();
+  const detectRate = makeRate();
+  let lastHud = 0;
 
   function loop() {
     const now = performance.now();
+    const t0 = performance.now();
     const hands = detectHands(handLandmarker, video, now);
+    detectRate.tick(performance.now() - t0);
     applyHandsToModel(model, hands);
+    renderRate.tick();
+    if (now - lastHud > 500) {
+      lastHud = now;
+      setStatus(
+        header +
+          `\nカメラ設定: ${camSettings.width}x${camSettings.height} @${camSettings.frameRate ?? "?"}fps` +
+          `\n描画ループ: ${renderRate.fps.toFixed(1)} fps` +
+          `\n検出: ${detectRate.fps.toFixed(1)} 回/秒 (平均 ${detectRate.avgMs.toFixed(1)} ms)`
+      );
+    }
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
