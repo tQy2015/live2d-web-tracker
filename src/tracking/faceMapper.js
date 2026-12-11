@@ -58,14 +58,16 @@ export function applyFaceToModel(model, face) {
   setRaw(core, "ParamAngleY", SIGN.pitch * HEAD_GAIN.pitch * h.pitch);
   setRaw(core, "ParamAngleZ", SIGN.roll * HEAD_GAIN.roll * h.roll);
 
-  // 目の開閉(まばたきは速いので時定数を短く)。ARKitの Left は被写体本人の左目。
+  // 目の開閉(まばたきは速いので時定数を短く)。ARKitのLeft/Rightは被写体本人の解剖学的な左右で、
+  // 鏡像補正はされていない(手のhandednessとは違い、MediaPipeが自動で鏡像反転しない)ため、
+  // 鏡のように見せるにはここで左右を入れ替える。
   const BLINK_TAU = 25;
-  setNorm(core, "ParamEyeLOpen", 1 - clamp01(get(b, "eyeBlinkLeft") / RANGE.blink), BLINK_TAU);
-  setNorm(core, "ParamEyeROpen", 1 - clamp01(get(b, "eyeBlinkRight") / RANGE.blink), BLINK_TAU);
+  setNorm(core, "ParamEyeLOpen", 1 - clamp01(get(b, "eyeBlinkRight") / RANGE.blink), BLINK_TAU);
+  setNorm(core, "ParamEyeROpen", 1 - clamp01(get(b, "eyeBlinkLeft") / RANGE.blink), BLINK_TAU);
 
-  // 視線: 被写体から見て 外側(Out)/内側(In)。+X=被写体の右。
+  // 視線: 被写体から見て 外側(Out)/内側(In)。+X=被写体の右。blink/brow同様に左右を入れ替えて使う。
   const eyeX =
-    (get(b, "eyeLookOutRight") - get(b, "eyeLookInRight") + get(b, "eyeLookInLeft") - get(b, "eyeLookOutLeft")) / 2;
+    (get(b, "eyeLookOutLeft") - get(b, "eyeLookInLeft") + get(b, "eyeLookInRight") - get(b, "eyeLookOutRight")) / 2;
   const eyeY =
     (get(b, "eyeLookUpLeft") + get(b, "eyeLookUpRight") - get(b, "eyeLookDownLeft") - get(b, "eyeLookDownRight")) / 2;
   setNorm(core, "ParamEyeBallX", 0.5 + (SIGN.eyeX * eyeX) / RANGE.eyeLook / 2);
@@ -77,13 +79,13 @@ export function applyFaceToModel(model, face) {
   const frown = (get(b, "mouthFrownLeft") + get(b, "mouthFrownRight")) / 2;
   setNorm(core, "ParamMouthForm", 0.5 + (smile - frown) / RANGE.smile / 2);
 
-  // 眉(上げ=1側)。上下の左右はARKit準拠で本人の左右。
-  const browL = get(b, "browOuterUpLeft") - get(b, "browDownLeft");
-  const browR = get(b, "browOuterUpRight") - get(b, "browDownRight");
+  // 眉(上げ=1側)。ARKit準拠で本人の左右だが、まばたきと同様に左右を入れ替えて使う。
+  const browL = get(b, "browOuterUpRight") - get(b, "browDownRight");
+  const browR = get(b, "browOuterUpLeft") - get(b, "browDownLeft");
   setNorm(core, "ParamBrowLY", 0.5 + browL / RANGE.brow / 2);
   setNorm(core, "ParamBrowRY", 0.5 + browR / RANGE.brow / 2);
 
-  // 目の笑顔(頬を上げる)
-  setNorm(core, "ParamEyeLSmile", get(b, "cheekSquintLeft") / RANGE.smile);
-  setNorm(core, "ParamEyeRSmile", get(b, "cheekSquintRight") / RANGE.smile);
+  // 目の笑顔(頬を上げる)。同様に左右入れ替え。
+  setNorm(core, "ParamEyeLSmile", get(b, "cheekSquintRight") / RANGE.smile);
+  setNorm(core, "ParamEyeRSmile", get(b, "cheekSquintLeft") / RANGE.smile);
 }
