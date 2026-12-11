@@ -108,7 +108,8 @@ export function applyHandToModel(model, side, landmarks) {
   };
   for (const [idx, name] of Object.entries(FINGER_NAMES)) {
     const curl = fingerCurl(landmarks, Number(idx));
-    setParam(coreModel, `${prefix}Finger_${idx}_${name}`, curl);
+    // このモデルの指パラメータはmin=曲げている/max=伸びている(想定と逆)なのでinvert
+    setParam(coreModel, `${prefix}Finger_${idx}_${name}`, curl, { invert: true });
   }
 }
 
