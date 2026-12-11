@@ -14,7 +14,8 @@ export async function createHandLandmarker() {
   return HandLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: MODEL_URL },
     runningMode: "VIDEO",
-    numHands: 2,
+    numHands: 2, // 検出は2手のまま(片手だけだと稀に右手でなく左手を拾ってしまうため)。
+    // マッピング側(fingerMapper.jsのapplyHandsToModel)で右手だけに絞っている。
   });
 }
 
