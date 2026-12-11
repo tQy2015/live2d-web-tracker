@@ -113,8 +113,7 @@ export function applyHandToModel(model, side, landmarks) {
   }
 }
 
-// 左手は校正データが無く、右手用の校正値を誤って反応させてしまうため無効化する。
-// (右手のデータで左手も動いてしまう不具合の修正。左手の校正を取得したら再度有効化する)
 export function applyHandsToModel(model, hands) {
   applyHandToModel(model, "Right", hands.Right);
+  applyHandToModel(model, "Left", hands.Left);
 }
