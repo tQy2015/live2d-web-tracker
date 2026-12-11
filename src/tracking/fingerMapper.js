@@ -77,9 +77,15 @@ export function applyHandToModel(model, side, landmarks) {
   const wrist = landmarks[0];
   const middleMcp = landmarks[9];
 
-  // 画面内の正規化座標(0..1)をそのままPosition系へ(キャリブレーションは後で調整)
-  setParam(coreModel, `${prefix}PositionX`, wrist.x);
-  setParam(coreModel, `${prefix}PositionY`, 1 - wrist.y, { invert: false });
+  // 手首はカメラ画面の端まで動くことは稀で、実際に動く範囲は画面中央寄りの一部だけ。
+  // 0..1(画面全体)をそのまま渡すと、少し動いただけで0か1に張り付き「途中が無い」ように見える。
+  // 実際に使われる範囲(POSITION_RANGE)だけを0..1に引き伸ばして使う。
+  const PX = { min: 0.25, max: 0.75 };
+  const PY = { min: 0.15, max: 0.75 };
+  const normalize = (v, { min, max }) => Math.min(1, Math.max(0, (v - min) / (max - min)));
+
+  setParam(coreModel, `${prefix}PositionX`, normalize(wrist.x, PX));
+  setParam(coreModel, `${prefix}PositionY`, normalize(1 - wrist.y, { min: 1 - PY.max, max: 1 - PY.min }));
   if (coreModel.getParameterIndex(`${prefix}PositionZ`) >= 0) {
     setParam(coreModel, `${prefix}PositionZ`, 1 - Math.min(1, Math.abs(wrist.z) * 5));
   }
